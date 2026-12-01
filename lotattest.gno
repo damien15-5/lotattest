@@ -1,30 +1,45 @@
 package lotattest
 
 import (
+	"chain/runtime"
 	"chain/runtime/unsafe"
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 )
 
+type Stamp struct {
+	At     time.Time
+	Height int64
+}
+type Evidence struct {
+	Kind   string
+	Digest string
+	Label  string
+	Stamp  Stamp
+}
 type Signal struct {
-	Who  address
-	Kind string
-	Note string
+	Who   address
+	Kind  string
+	Note  string
+	Stamp Stamp
 }
 type Listing struct {
-	ID      int
-	Seller  address
-	Place   string
-	Price   string
-	Digest  string
-	Closed  bool
-	Signals []Signal
+	ID        int
+	Seller    address
+	Place     string
+	Price     string
+	Published Stamp
+	Evidence  []Evidence
+	Closed    bool
+	ClosedAt  Stamp
+	Signals   []Signal
 }
 
 var listings []*Listing
 
-// plain restricts user content to a small, Markdown-safe alphabet.
+func stamp() Stamp { return Stamp{At: time.Now(), Height: runtime.ChainHeight()} }
 func plain(s string, max int) bool {
 	if len(s) == 0 || len(s) > max {
 		return false
@@ -53,8 +68,6 @@ func listing(id int) *Listing {
 	}
 	return listings[id-1]
 }
-
-// Publish records a seller's public claim and SHA-256 digest, not the document itself.
 func Publish(_ realm, place string, price string, sha256 string) (int, error) {
 	if !plain(place, 100) || !plain(price, 60) {
 		return 0, errors.New("place and price must be plain text within limits")
@@ -63,11 +76,33 @@ func Publish(_ realm, place string, price string, sha256 string) (int, error) {
 		return 0, errors.New("digest must be 64 lowercase hexadecimal characters")
 	}
 	id := len(listings) + 1
-	listings = append(listings, &Listing{ID: id, Seller: unsafe.OriginCaller(), Place: place, Price: price, Digest: sha256})
+	now := stamp()
+	listings = append(listings, &Listing{ID: id, Seller: unsafe.OriginCaller(), Place: place, Price: price, Published: now, Evidence: []Evidence{{Kind: "other", Digest: sha256, Label: "Initial evidence", Stamp: now}}})
 	return id, nil
 }
-
-// Attest records one immutable observation per address; the seller cannot signal their own listing.
+func AddEvidence(_ realm, id int, kind string, sha256 string, label string) error {
+	l := listing(id)
+	if l == nil {
+		return errors.New("listing not found")
+	}
+	if l.Closed {
+		return errors.New("listing is closed")
+	}
+	if unsafe.OriginCaller() != l.Seller {
+		return errors.New("only seller can add evidence")
+	}
+	if kind != "survey" && kind != "photo" && kind != "title-scan" && kind != "other" {
+		return errors.New("invalid evidence kind")
+	}
+	if !digestOK(sha256) {
+		return errors.New("invalid digest")
+	}
+	if !plain(label, 100) {
+		return errors.New("label must be plain text within 100 characters")
+	}
+	l.Evidence = append(l.Evidence, Evidence{Kind: kind, Digest: sha256, Label: label, Stamp: stamp()})
+	return nil
+}
 func Attest(_ realm, id int, kind string, note string) error {
 	l := listing(id)
 	if l == nil {
@@ -91,11 +126,9 @@ func Attest(_ realm, id int, kind string, note string) error {
 			return errors.New("address already signalled")
 		}
 	}
-	l.Signals = append(l.Signals, Signal{Who: who, Kind: kind, Note: note})
+	l.Signals = append(l.Signals, Signal{Who: who, Kind: kind, Note: note, Stamp: stamp()})
 	return nil
 }
-
-// Close lets the original seller withdraw an active listing without deleting its history.
 func Close(_ realm, id int) error {
 	l := listing(id)
 	if l == nil {
@@ -108,6 +141,7 @@ func Close(_ realm, id int) error {
 		return errors.New("already closed")
 	}
 	l.Closed = true
+	l.ClosedAt = stamp()
 	return nil
 }
 func counts(l *Listing) (int, int) {
@@ -131,37 +165,84 @@ func status(l *Listing) string {
 	}
 	return "OPEN"
 }
+func icon(l *Listing) string {
+	if l.Closed {
+		return "archive"
+	}
+	if status(l) == "FLAGGED" {
+		return "flag"
+	}
+	return "check-circle"
+}
+func when(s Stamp) string {
+	return "height " + strconv.FormatInt(s.Height, 10) + " · " + s.At.Format(time.RFC3339)
+}
+func button(href string, label string) string {
+	return "<gno-button href=\"" + href + "\" label=\"" + label + "\" />\n"
+}
+func nav() string {
+	return button("lotattest", "All") + button("./lotattest:open", "Open") + button("./lotattest:flagged", "Flagged") + button("./lotattest:closed", "Closed") + button("./lotattest:sample", "SAMPLE walkthrough")
+}
 func Render(path string) string {
 	path = strings.Trim(path, "/")
 	if path == "sample" {
-		return "# LotAttest · sample walkthrough\n\n> **Synthetic example only.** No property or person is real.\n\n## Example plot · Demo district\n\n**OPEN** · Asking band: NGN 10m to 15m\n\n- Seller posts a SHA-256 digest of an evidence file.\n- A second address supports the claim with an observation.\n- Another address flags a discrepancy. The board shows FLAGGED, not verified.\n\n[← Back to board](lotattest)\n"
+		return "# SAMPLE · A listing walkthrough\n\n> [!NOTE] Synthetic example\n> All places, prices and observations on this page are SAMPLE data.\n\n<gno-frame>\n\n## SAMPLE Demo district\n\n<gno-icon name=\"flag\" /> **FLAGGED** · SAMPLE NGN 10m to 15m\n\nA seller anchors a survey digest. Another address flags a boundary discrepancy. The seller can close the listing while the observation remains visible.\n\n</gno-frame>\n\n> [!WARNING] Social record only\n> A digest and signals do not establish authenticity, identity or legal title. Investigate independently before paying.\n\n" + button("lotattest", "Back to board")
 	}
-	if path != "" {
+	if path != "" && path != "open" && path != "flagged" && path != "closed" {
 		id, err := strconv.Atoi(path)
 		if err != nil || listing(id) == nil {
-			return "# Listing not found\n\n[← Back to board](lotattest)"
+			return "# Listing not found\n\n" + button("lotattest", "Back to board")
 		}
 		return detail(listing(id))
 	}
-	out := "# LotAttest\n\n### A clearer trail before a property decision\n\nRecord a listing claim, anchor an evidence digest, and read public observations from other addresses. **Signals are claims, not verification or legal title.**\n\n[See a synthetic example](./lotattest:sample) · Use the **Actions** tab to publish or respond\n\n---\n\n## Listing board\n\n"
-	if len(listings) == 0 {
-		out += "No listings yet. Open Actions → Publish to create the first record.\n\n"
+	out := "# LotAttest\n\n### A clearer trail before a property decision\n\nSeller claims, evidence digests and public observations in one enduring record.\n\n> [!WARNING] Social record only\n> Anyone can create addresses or make false claims. A digest does not establish authenticity, identity or legal title. Investigate independently before paying.\n\n" + nav() + "\n## Listing board\n\n"
+	open, flagged, closed := 0, 0, 0
+	for _, l := range listings {
+		if status(l) == "OPEN" {
+			open++
+		} else if status(l) == "FLAGGED" {
+			flagged++
+		} else {
+			closed++
+		}
 	}
+	out += "**" + strconv.Itoa(open) + " open · " + strconv.Itoa(flagged) + " flagged · " + strconv.Itoa(closed) + " closed**\n\n<gno-columns>\n\n"
+	shown := 0
 	for i := len(listings) - 1; i >= 0; i-- {
 		l := listings[i]
+		if path != "" && strings.ToLower(status(l)) != path {
+			continue
+		}
+		shown++
 		a, b := counts(l)
-		out += "### [" + l.Place + "](./lotattest:" + strconv.Itoa(l.ID) + ")\n\n**" + status(l) + "** · " + l.Price + " · " + strconv.Itoa(a) + " support / " + strconv.Itoa(b) + " flag\n\n"
+		out += "<gno-frame>\n\n<gno-icon name=\"" + icon(l) + "\" /> **" + status(l) + "** · #" + strconv.Itoa(l.ID) + "\n\n### " + l.Place + "\n\n" + l.Price + " · " + strconv.Itoa(len(l.Evidence)) + " evidence\n\n" + strconv.Itoa(a) + " support · " + strconv.Itoa(b) + " flag\n\nPublished " + when(l.Published) + "\n\n" + button("./lotattest:"+strconv.Itoa(l.ID), "Inspect trail") + "\n</gno-frame>\n\n<gno-columns-sep>\n\n"
 	}
-	return out + "---\n\n## How it works\n\n1. **Publish** a location, price band and SHA-256 evidence digest. Never upload private documents.\n2. **Attest** from a different address with `support` or `flag` and a specific observation. One signal per address.\n3. **Inspect** the evidence independently. A seller can close a listing; its history remains visible.\n\nAnyone can create addresses. Signals can be false or coordinated; a digest does not prove a document is authentic. No purchase funds are held here.\n"
+	if shown == 0 {
+		out += "<gno-frame>\n\n### No listings in this view yet\n\nExplore the SAMPLE walkthrough or publish the first public claim below.\n\n</gno-frame>\n\n"
+	}
+	out += "</gno-columns>\n\n## Publish a listing\n\n> [!TIP] Public and permanent\n> Use an approximate place. Keep private documents and personal information off-chain; share files separately.\n\n<gno-form exec=\"Publish\">\n<gno-input name=\"place\" placeholder=\"Approximate place\" />\n<gno-input name=\"price\" placeholder=\"Asking price band\" />\n<gno-input name=\"sha256\" placeholder=\"64 lowercase hex SHA-256 digest\" />\n</gno-form>\n"
+	return out
 }
 func detail(l *Listing) string {
 	a, b := counts(l)
-	out := "# " + l.Place + "\n\n[← Listing board](lotattest)\n\n**" + status(l) + "** · Listing #" + strconv.Itoa(l.ID) + "\n\n## Seller's claim\n\n- **Asking band:** " + l.Price + "\n- **Seller address:** `" + string(l.Seller) + "`\n- **Evidence SHA-256:** `" + l.Digest + "`\n\nThe seller supplies this claim and digest. Obtain the file separately and compare its hash; this does not establish authenticity or ownership.\n\n## Public observations\n\n**" + strconv.Itoa(a) + " support · " + strconv.Itoa(b) + " flag**\n\n"
+	id := strconv.Itoa(l.ID)
+	out := "# " + l.Place + "\n\n" + button("lotattest", "Back to board") + "\n<gno-frame>\n\n<gno-icon name=\"" + icon(l) + "\" /> **" + status(l) + "** · Listing #" + id + "\n\n### Seller claim\n\n**Asking band:** " + l.Price + "  \n**Seller:** `" + string(l.Seller) + "`  \n**Published:** " + when(l.Published) + "\n\n"
+	if l.Closed {
+		out += "**Closed:** " + when(l.ClosedAt) + "\n\n"
+	}
+	out += "</gno-frame>\n\n> [!WARNING] Social record only\n> The seller supplies these claims and digests. Obtain files separately and investigate identity, authenticity and legal title independently.\n\n## Evidence pack\n\n"
+	for _, e := range l.Evidence {
+		out += "<gno-frame>\n\n<gno-icon name=\"document\" /> **" + e.Label + "** · " + e.Kind + "\n\n`" + e.Digest + "`  \n" + when(e.Stamp) + "\n\n</gno-frame>\n\n"
+	}
+	out += "## Public observations\n\n**" + strconv.Itoa(a) + " support · " + strconv.Itoa(b) + " flag**\n\n"
 	if len(l.Signals) == 0 {
 		out += "No observations yet.\n\n"
 	}
 	for _, s := range l.Signals {
-		out += "- **" + strings.ToUpper(s.Kind) + "** · `" + string(s.Who) + "`  \n  " + s.Note + "\n"
+		out += "- **" + strings.ToUpper(s.Kind) + "** · `" + string(s.Who) + "` · " + when(s.Stamp) + "  \n  " + s.Note + "\n\n"
 	}
-	return out + "\nUse Actions → Attest with this listing ID. One address can submit one permanent signal; seller addresses cannot signal their own listing. Closed listings accept no new signals.\n\n> Social records only. Verify identity, documents and title independently before paying anyone.\n"
+	if !l.Closed {
+		out += "<gno-columns>\n\n<gno-frame>\n\n### Add an observation\n\nOne signal per address; the seller cannot signal.\n\n<gno-form exec=\"Attest\">\n<gno-input name=\"id\" placeholder=\"Listing ID: " + id + "\" />\n<gno-input name=\"kind\" placeholder=\"support or flag\" />\n<gno-textarea name=\"note\" placeholder=\"Specific observation\" />\n</gno-form>\n\n</gno-frame>\n\n<gno-columns-sep>\n\n<gno-frame>\n\n### Seller actions\n\n<gno-form exec=\"AddEvidence\">\n<gno-input name=\"id\" placeholder=\"Listing ID: " + id + "\" />\n<gno-input name=\"kind\" placeholder=\"survey, photo, title-scan or other\" />\n<gno-input name=\"sha256\" placeholder=\"64 lowercase hex SHA-256 digest\" />\n<gno-input name=\"label\" placeholder=\"Evidence label\" />\n</gno-form>\n\n<gno-form exec=\"Close\">\n<gno-input name=\"id\" placeholder=\"Listing ID: " + id + "\" />\n</gno-form>\n\n</gno-frame>\n\n</gno-columns>\n"
+	}
+	return out
 }
