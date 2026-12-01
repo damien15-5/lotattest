@@ -143,14 +143,14 @@ func Render(path string) string {
 		}
 		return detail(listing(id))
 	}
-	out := "# LotAttest\n\n### A clearer trail before a property decision\n\nRecord a listing claim, anchor an evidence digest, and read public observations from other addresses. **Signals are claims, not verification or legal title.**\n\n[See a synthetic example](lotattest:sample) · Use the **Actions** tab to publish or respond\n\n---\n\n## Listing board\n\n"
+	out := "# LotAttest\n\n### A clearer trail before a property decision\n\nRecord a listing claim, anchor an evidence digest, and read public observations from other addresses. **Signals are claims, not verification or legal title.**\n\n[See a synthetic example](./lotattest:sample) · Use the **Actions** tab to publish or respond\n\n---\n\n## Listing board\n\n"
 	if len(listings) == 0 {
 		out += "No listings yet. Open Actions → Publish to create the first record.\n\n"
 	}
 	for i := len(listings) - 1; i >= 0; i-- {
 		l := listings[i]
 		a, b := counts(l)
-		out += "### [" + l.Place + "](lotattest:" + strconv.Itoa(l.ID) + ")\n\n**" + status(l) + "** · " + l.Price + " · " + strconv.Itoa(a) + " support / " + strconv.Itoa(b) + " flag\n\n"
+		out += "### [" + l.Place + "](./lotattest:" + strconv.Itoa(l.ID) + ")\n\n**" + status(l) + "** · " + l.Price + " · " + strconv.Itoa(a) + " support / " + strconv.Itoa(b) + " flag\n\n"
 	}
 	return out + "---\n\n## How it works\n\n1. **Publish** a location, price band and SHA-256 evidence digest. Never upload private documents.\n2. **Attest** from a different address with `support` or `flag` and a specific observation. One signal per address.\n3. **Inspect** the evidence independently. A seller can close a listing; its history remains visible.\n\nAnyone can create addresses. Signals can be false or coordinated; a digest does not prove a document is authentic. No purchase funds are held here.\n"
 }
