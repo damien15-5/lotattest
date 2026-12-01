@@ -175,7 +175,7 @@ func icon(l *Listing) string {
 	return "check-circle"
 }
 func when(s Stamp) string {
-	return "height " + strconv.FormatInt(s.Height, 10) + " · " + s.At.Format(time.RFC3339)
+	return "ht " + strconv.FormatInt(s.Height, 10) + " · " + s.At.UTC().Format("02 Jan 2006, 15:04 UTC")
 }
 func button(href string, label string) string {
 	return "<gno-button href=\"" + href + "\" label=\"" + label + "\" />\n"
@@ -213,9 +213,12 @@ func Render(path string) string {
 		if path != "" && strings.ToLower(status(l)) != path {
 			continue
 		}
+		if shown > 0 {
+			out += "<gno-columns-sep>\n\n"
+		}
 		shown++
 		a, b := counts(l)
-		out += "<gno-frame>\n\n<gno-icon name=\"" + icon(l) + "\" /> **" + status(l) + "** · #" + strconv.Itoa(l.ID) + "\n\n### " + l.Place + "\n\n" + l.Price + " · " + strconv.Itoa(len(l.Evidence)) + " evidence\n\n" + strconv.Itoa(a) + " support · " + strconv.Itoa(b) + " flag\n\nPublished " + when(l.Published) + "\n\n" + button("./lotattest:"+strconv.Itoa(l.ID), "Inspect trail") + "\n</gno-frame>\n\n<gno-columns-sep>\n\n"
+		out += "<gno-frame>\n\n<gno-icon name=\"" + icon(l) + "\" /> **" + status(l) + "** · #" + strconv.Itoa(l.ID) + "\n\n### " + l.Place + "\n\n" + l.Price + " · " + strconv.Itoa(len(l.Evidence)) + " evidence\n\n" + strconv.Itoa(a) + " support · " + strconv.Itoa(b) + " flag\n\nPublished " + when(l.Published) + "\n\n" + button("./lotattest:"+strconv.Itoa(l.ID), "Inspect trail") + "\n</gno-frame>\n\n"
 	}
 	if shown == 0 {
 		out += "<gno-frame>\n\n### No listings in this view yet\n\nExplore the SAMPLE walkthrough or publish the first public claim below.\n\n</gno-frame>\n\n"
@@ -242,7 +245,7 @@ func detail(l *Listing) string {
 		out += "- **" + strings.ToUpper(s.Kind) + "** · `" + string(s.Who) + "` · " + when(s.Stamp) + "  \n  " + s.Note + "\n\n"
 	}
 	if !l.Closed {
-		out += "<gno-columns>\n\n<gno-frame>\n\n### Add an observation\n\nOne signal per address; the seller cannot signal.\n\n<gno-form exec=\"Attest\">\n<gno-input name=\"id\" placeholder=\"Listing ID: " + id + "\" />\n<gno-input name=\"kind\" placeholder=\"support or flag\" />\n<gno-textarea name=\"note\" placeholder=\"Specific observation\" />\n</gno-form>\n\n</gno-frame>\n\n<gno-columns-sep>\n\n<gno-frame>\n\n### Seller actions\n\n<gno-form exec=\"AddEvidence\">\n<gno-input name=\"id\" placeholder=\"Listing ID: " + id + "\" />\n<gno-input name=\"kind\" placeholder=\"survey, photo, title-scan or other\" />\n<gno-input name=\"sha256\" placeholder=\"64 lowercase hex SHA-256 digest\" />\n<gno-input name=\"label\" placeholder=\"Evidence label\" />\n</gno-form>\n\n<gno-form exec=\"Close\">\n<gno-input name=\"id\" placeholder=\"Listing ID: " + id + "\" />\n</gno-form>\n\n</gno-frame>\n\n</gno-columns>\n"
+		out += "<gno-columns>\n\n<gno-frame>\n\n### Add an observation\n\nOne signal per address; the seller cannot signal.\n\n<gno-form exec=\"Attest\">\n<gno-input name=\"id\" value=\"" + id + "\" readonly=\"true\" />\n<gno-input name=\"kind\" type=\"radio\" value=\"support\" placeholder=\"Support\" />\n<gno-input name=\"kind\" type=\"radio\" value=\"flag\" placeholder=\"Flag\" />\n<gno-textarea name=\"note\" placeholder=\"Specific observation\" />\n</gno-form>\n\n</gno-frame>\n\n<gno-columns-sep>\n\n<gno-frame>\n\n### Seller actions\n\n<gno-form exec=\"AddEvidence\">\n<gno-input name=\"id\" value=\"" + id + "\" readonly=\"true\" />\n<gno-input name=\"kind\" type=\"radio\" value=\"survey\" placeholder=\"Survey\" />\n<gno-input name=\"kind\" type=\"radio\" value=\"photo\" placeholder=\"Photo\" />\n<gno-input name=\"kind\" type=\"radio\" value=\"title-scan\" placeholder=\"Title scan\" />\n<gno-input name=\"kind\" type=\"radio\" value=\"other\" placeholder=\"Other\" />\n<gno-input name=\"sha256\" placeholder=\"64 lowercase hex SHA-256 digest\" />\n<gno-input name=\"label\" placeholder=\"Evidence label\" />\n</gno-form>\n\n<gno-form exec=\"Close\">\n<gno-input name=\"id\" value=\"" + id + "\" readonly=\"true\" />\n</gno-form>\n\n</gno-frame>\n\n</gno-columns>\n"
 	}
 	return out
 }

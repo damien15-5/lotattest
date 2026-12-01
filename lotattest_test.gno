@@ -93,7 +93,7 @@ func TestEvidenceAndStamps(cur realm, t *testing.T) {
 		t.Fatal(err)
 	}
 	l := listing(id)
-	if len(l.Evidence) != 1 || l.Evidence[0].Stamp != l.Published || l.Published.At.Format("2006-01-02T15:04:05Z07:00") != "2009-02-13T23:31:30Z" {
+	if len(l.Evidence) != 1 || l.Evidence[0].Stamp != l.Published || l.Published.At.UTC().Format("02 Jan 2006, 15:04 UTC") != "13 Feb 2009, 23:31 UTC" {
 		t.Fatal("publish stamp")
 	}
 	if l.Published.Height != runtime.ChainHeight() {
@@ -153,14 +153,28 @@ func TestRenderFeatures(cur realm, t *testing.T) {
 			t.Fatal("filter missing", p)
 		}
 	}
+	if strings.Count(Render(""), "<gno-columns-sep>") != 2 || strings.Contains(Render(""), "<gno-columns-sep>\n\n</gno-columns>") || strings.Contains(Render("open"), "<gno-columns-sep>") {
+		t.Fatal("board separators")
+	}
 	if strings.Contains(Render("open"), "SAMPLE Flagged") || strings.Contains(Render("flagged"), "SAMPLE Closed") {
 		t.Fatal("filter leaked")
 	}
 	d := Render("2")
-	for _, s := range []string{"name=\"flag\"", "exec=\"Attest\"", "exec=\"AddEvidence\"", "exec=\"Close\"", "<gno-textarea", "SAMPLE concern", "height"} {
+	for _, s := range []string{"name=\"flag\"", "exec=\"Attest\"", "exec=\"AddEvidence\"", "exec=\"Close\"", "<gno-textarea", "SAMPLE concern", "13 Feb 2009, 23:31 UTC", "ht "} {
 		if !strings.Contains(d, s) {
 			t.Fatal("detail missing", s)
 		}
+	}
+	if strings.Count(d, `<gno-input name="id" value="2" readonly="true" />`) != 3 {
+		t.Fatal("detail listing ids")
+	}
+	for _, option := range []string{`value="support" placeholder="Support"`, `value="flag" placeholder="Flag"`, `value="survey" placeholder="Survey"`, `value="photo" placeholder="Photo"`, `value="title-scan" placeholder="Title scan"`, `value="other" placeholder="Other"`} {
+		if !strings.Contains(d, `<gno-input name="kind" type="radio" `+option+` />`) {
+			t.Fatal("detail option missing", option)
+		}
+	}
+	if !strings.Contains(d, `<gno-textarea name="note" placeholder="Specific observation" />`) {
+		t.Fatal("detail textarea")
 	}
 	if strings.Contains(Render("3"), "<gno-form") || !strings.Contains(Render("3"), "SAMPLE concern") {
 		t.Fatal("closed detail")
